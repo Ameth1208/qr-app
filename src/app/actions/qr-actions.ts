@@ -1,53 +1,12 @@
 "use server";
-
-import { createShortUrl } from "@/lib/firebase-actions";
+import { createDynamicLink } from "@/lib/qr/service";
+import { QrError } from "@/lib/qr/contracts";
 
 export async function createDynamicQR(formData: FormData) {
-  const longUrl = formData.get("longUrl") as string;
-
-  if (!longUrl || !isValidUrl(longUrl)) {
-    return {
-      success: false,
-      error: "Por favor ingresa una URL válida",
-    };
-  }
-
   try {
-    console.log("Firebase: Attempting to create short URL for:", longUrl);
-    const shortUrl = await createShortUrl(longUrl);
-
-    // Explicitly use the production domain if available, otherwise fallback
-    const baseUrl =
-      process.env.NEXT_PUBLIC_BASE_URL || "https://qrz.vercel.app";
-    const qrData = `${baseUrl}/r/${shortUrl.shortId}`;
-
-    console.log("Firebase: Success! Short ID:", shortUrl.shortId);
-
-    return {
-      success: true,
-      data: {
-        shortId: shortUrl.shortId,
-        qrData,
-        originalUrl: longUrl,
-      },
-    };
+    return { success: true as const, data: await createDynamicLink(formData.get("longUrl")) };
   } catch (error) {
-    console.error("CRITICAL: Error creating dynamic QR (Firebase):", error);
-    return {
-      success: false,
-      error:
-        error instanceof Error
-          ? `Error de Firebase: ${error.message}`
-          : "Error al conectar con la base de datos",
-    };
-  }
-}
-
-function isValidUrl(string: string): boolean {
-  try {
-    new URL(string);
-    return true;
-  } catch (_) {
-    return false;
+    if (!(error instanceof QrError)) console.error("Dynamic QR creation failed", error instanceof Error ? error.name : "unknown");
+    return { success: false as const, error: error instanceof QrError ? error.message : "No fue posible guardar el enlace en Firebase." };
   }
 }

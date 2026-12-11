@@ -1,0 +1,34 @@
+"use client";
+import { useRef, useState } from "react";
+import { DEFAULT_APPEARANCE, type Appearance, type Shape, type Corner } from "@/hooks/use-qr-appearance";
+import { Icon } from "./studio-icons";
+const SHAPES: { value: Shape; label: string }[] = [{ value: "square", label: "Clásico" }, { value: "rounded", label: "Suave" }, { value: "dots", label: "Puntos" }, { value: "classy", label: "Angular" }, { value: "extra-rounded", label: "Fluido" }];
+const CORNERS: { value: Corner; label: string }[] = [{ value: "square", label: "Cuadrado" }, { value: "extra-rounded", label: "Redondo" }, { value: "dot", label: "Circular" }];
+const PALETTES = [{ name: "Clásico", color: "#000000", background: "#ffffff" }, { name: "Azul", color: "#1647a8", background: "#ffffff" }, { name: "Bosque", color: "#134e4a", background: "#ffffff" }, { name: "Tinta", color: "#262626", background: "#f5f5f4" }];
+function luminance(hex: string) { const n = parseInt(hex.slice(1), 16); const values = [n >> 16, (n >> 8) & 255, n & 255].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4)); return .2126 * values[0] + .7152 * values[1] + .0722 * values[2]; }
+export function contrastRatio(a: string, b: string) { const x = luminance(a), y = luminance(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); }
+function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+ const [draft, setDraft] = useState(value);
+ const [editing, setEditing] = useState(false);
+ return <div className="qrz-field-label"><span>{label}</span><div className="qrz-color-field"><input type="color" aria-label={label} value={value} onChange={e => { onChange(e.target.value); setDraft(e.target.value); }}/><input aria-label={`Hexadecimal: ${label}`} value={editing ? draft : value.toUpperCase()} spellCheck={false} maxLength={7} onFocus={() => { setDraft(value.toUpperCase()); setEditing(true); }} onBlur={() => setEditing(false)} onChange={e => { setDraft(e.target.value); if (/^#[\da-f]{6}$/i.test(e.target.value)) onChange(e.target.value.toLowerCase()); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}/></div></div>;
+}
+export function StudioDesign({ appearance: a, update, reset }: { appearance: Appearance; update: <K extends keyof Appearance>(key: K, value: Appearance[K]) => void; reset: () => void }) {
+ const [error, setError] = useState(""), [dragging, setDragging] = useState(false), [filename, setFilename] = useState("");
+ const generation = useRef(0);
+ function load(file?: File) {
+  if (!file) return;
+  setError("");
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024) { setError("Selecciona una imagen PNG, JPEG o WebP de hasta 2 MB."); return; }
+  const token = ++generation.current; const reader = new FileReader();
+  reader.onload = () => { if (generation.current === token) { update("logo", String(reader.result)); setFilename(file.name); } };
+  reader.onerror = () => { if (generation.current === token) setError("No se pudo leer la imagen."); }; reader.readAsDataURL(file);
+ }
+ const warn = contrastRatio(a.color, a.background) < 4.5 || luminance(a.color) > luminance(a.background);
+ return <div className="qrz-design-stack">
+  <div className="qrz-design-heading"><div><h3>Estilo del QR</h3><p>Los cambios se reflejan al instante en la vista previa.</p></div><button type="button" className="qrz-text-button" onClick={() => { generation.current++; reset(); setError(""); setFilename(""); }}><Icon name="refresh" size={15}/> Restablecer</button></div>
+  <div className="qrz-control-section"><div className="qrz-section-heading"><span className="qrz-step-number">01</span><div><h3>Módulos</h3><p>Forma de los puntos que construyen el código.</p></div></div><div className="qrz-shape-grid">{SHAPES.map(s => <button type="button" key={s.value} aria-pressed={a.shape === s.value} onClick={() => update("shape",s.value)}><span className={`qrz-module-pattern ${s.value}`}>{Array.from({ length: 9 }, (_,i) => <i key={i}/>)}</span><span>{s.label}</span></button>)}</div></div>
+  <div className="qrz-control-section"><div className="qrz-section-heading"><span className="qrz-step-number">02</span><div><h3>Marcadores</h3><p>Personaliza las tres esquinas del código.</p></div></div><div className="qrz-corner-grid">{CORNERS.map(s => <button type="button" key={s.value} aria-pressed={a.corner === s.value} onClick={() => update("corner",s.value)}><span className={`qrz-corner-pattern ${s.value}`}><i/></span><span>{s.label}</span></button>)}</div></div>
+  <div className="qrz-control-section"><div className="qrz-section-heading"><span className="qrz-step-number">03</span><div><h3>Colores</h3><p>Comienza con una paleta o ajusta los colores.</p></div></div><div className="qrz-palette-grid">{PALETTES.map(p => <button type="button" key={p.name} title={p.name} aria-label={`Paleta ${p.name}`} aria-pressed={a.color === p.color && a.background === p.background} onClick={() => { update("color",p.color); update("background",p.background); }}><span style={{ background:p.background, color:p.color }}><Icon name="qr" size={23}/></span>{p.name}</button>)}</div><div className="qrz-color-grid"><ColorField label="Primer plano" value={a.color} onChange={v => update("color",v)}/><ColorField label="Fondo" value={a.background} onChange={v => update("background",v)}/></div>{warn && <div className="qrz-note qrz-warning" role="status"><Icon name="info" size={17}/><p>Usa un código oscuro sobre un fondo claro y comprueba que se escanea antes de imprimirlo. El contraste actual puede dificultar la lectura.</p></div>}</div>
+  <div className="qrz-control-section"><div className="qrz-section-heading"><span className="qrz-step-number">04</span><div><h3>Logotipo</h3><p>Añade tu marca en el centro del QR.</p></div></div>{a.logo ? <div className="qrz-logo-loaded"><img src={a.logo} alt="Vista previa del logotipo"/><div><strong>{filename || "Logotipo personalizado"}</strong><small>Imagen local · No se sube a Firebase</small></div><button type="button" className="qrz-icon-button" aria-label="Eliminar logotipo" onClick={() => { generation.current++; update("logo",DEFAULT_APPEARANCE.logo); setFilename(""); }}><Icon name="close"/></button></div> : <label className={`qrz-dropzone ${dragging ? "dragging" : ""}`} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); load(e.dataTransfer.files[0]); }}><span className="qrz-upload-icon"><Icon name="image" size={23}/></span><strong>Selecciona una imagen o arrástrala aquí</strong><small>PNG, JPG, WebP · Máximo 2 MB</small><input type="file" accept="image/png,image/jpeg,image/webp" onChange={e => { load(e.target.files?.[0]); e.target.value = ""; }}/></label>}{error && <p className="qrz-error-text" role="alert">{error}</p>}</div>
+ </div>;
+}
