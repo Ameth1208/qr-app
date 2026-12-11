@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { addDoc, collection, deleteDoc, doc, getDocs, limit, query, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, query, runTransaction, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 const TOKEN = "diag-7f3a9c2e";
@@ -32,11 +32,38 @@ export async function POST(req: NextRequest) {
 
   const step = base.step as string;
   const record = { originalUrl: "https://example.com/diag", clicks: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  const started = Date.now();
 
   try {
     if (step === "list") {
       const snap = await getDocs(query(collection(db, "urls"), limit(1)));
-      return NextResponse.json({ ...base, ok: true, size: snap.size });
+      return NextResponse.json({ ...base, ok: true, size: snap.size, elapsedMs: Date.now() - started });
+    }
+    if (step === "meta") {
+      const app = (db as unknown as { app?: { options?: Record<string, unknown> } }).app;
+      return NextResponse.json({
+        ...base,
+        ok: true,
+        appOptions: app?.options ?? null,
+        settingsKeys: Object.keys(settings),
+        settings: JSON.parse(JSON.stringify(settings)),
+        elapsedMs: Date.now() - started,
+      });
+    }
+    if (step === "get") {
+      const ref = doc(db, "urls", "diagprobeA");
+      const snap = await getDoc(ref);
+      return NextResponse.json({ ...base, ok: true, exists: snap.exists(), elapsedMs: Date.now() - started });
+    }
+    if (step === "setmin") {
+      const ref = doc(db, "urls", "diagprobeB");
+      await setDoc(ref, { originalUrl: "https://example.com/diag", shortId: "diagprobeB", clicks: 0 });
+      return NextResponse.json({ ...base, ok: true, cleanup: await cleanup(ref), elapsedMs: Date.now() - started });
+    }
+    if (step === "setts") {
+      const ref = doc(db, "urls", "diagprobeB");
+      await setDoc(ref, { ...record, shortId: "diagprobeB" });
+      return NextResponse.json({ ...base, ok: true, cleanup: await cleanup(ref), elapsedMs: Date.now() - started });
     }
     if (step === "txget") {
       const ref = doc(db, "urls", "diagprobeA");
